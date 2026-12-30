@@ -1,0 +1,104 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#f5f5f7"><title>小账本</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f4ee;color:#203f37;font:15px/1.65 system-ui;margin:4vh auto;padding:0 16px;max-width:840px}header,section,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row{justify-content:space-between}section{background:white;border-radius:20px;padding:20px;margin:16px 0}h1,h3,p{margin:0}small,p{color:#60716b}button,input,select{font:inherit;border:1px solid #d8e0da;padding:8px;border-radius:10px;background:white;color:inherit;max-width:100%}button{cursor:pointer}button:hover{border-color:#249876}.go,#summary{background:#174c40;color:white}.go{padding:10px 20px}#summary{justify-content:space-between}#summary b{display:block;font-size:clamp(17px,3vw,28px)}#summary span{color:#d2e5da}article{width:100%}.row{padding:9px 0;border-top:1px solid #eee}.grow{flex:1;min-width:100px}progress{width:100%;accent-color:#c39343}#note{color:#a13e20;position:sticky;bottom:0;background:#fff4e0}#note:not(:empty){padding:10px}#list{overflow-wrap:anywhere}#list button{padding:3px 9px}#draft:empty{display:none}label{display:inline-block}input[type=number]{width:110px}
+body{background:#f5f5f7;color:#1d1d1f;max-width:600px;margin:22px auto 90px;font:16px/1.5 -apple-system,system-ui}small,p{color:#636368}section{padding:16px;border-radius:22px}h1{font-size:28px;letter-spacing:-1px}button{color:#0764cf;border:0;background:#f1f6fd;font-weight:550;min-height:44px}input,select{border:0;background:#f5f5f7;min-height:44px;color:#191919}#summary{background:white;color:#181818;font-variant-numeric:tabular-nums}#summary span{color:#68686b;font-size:13px}#summary div:nth-child(2){order:-1;width:100%;border-bottom:1px solid #eee;padding-bottom:14px}#summary div:nth-child(2) b{font-size:38px;letter-spacing:-1px}#summary div:last-child b{color:#148866}.go{background:#0674ed}#quick{width:100%;flex:auto}#keys{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0}#keys button{font-size:21px;background:#f2f2f6;color:#222}#pad[hidden]{display:none}#amount{font-size:30px;text-align:right}#pad input{width:100%}#draft input:first-child{flex:auto;width:100%}#draft select{max-width:45%}#draft input[type=number]{width:88px}#month{max-width:49%}#preview{max-height:280px;overflow:auto}progress{accent-color:#0674ed}#note{border-radius:14px}section{scroll-margin-top:12px}#list button{min-width:36px}#list .grow{word-break:break-all}
+</style>
+<header><h1>小账本 <small style="font-size:14px">/ 分类记忆版</small></h1><input type=month id=month aria-label=查看月份></header>
+<section id=summary></section>
+<section><h3>记一笔</h3><input type=date id=date aria-label=记账日期><article><button id=chat>一句话</button> <button id=num>数字键盘</button></article><article id=pad hidden><input id=purpose placeholder="用途，如午饭"><div id=amount>0</div><div id=keys></div><button class=go id=add>下一步</button></article><input id=quick class=grow placeholder="午饭18，奶茶12，地铁4"><button class=go id=parse>识别</button><button id=manual>手动填写</button>
+<article><small>每笔用逗号隔开，金额放最后。自动归入餐饮、交通等，无法识别的标为待确认。保存前可改分类，再确认保存。退款冲减当月支出，互转不计收支。</small></article><article id=draft></article></section>
+<section><h3 class=grow>本月预算</h3><input type=number min=0 step=.01 id=budget placeholder="元" aria-label=预算><button id=set>设置</button><article id=bar></article><article id=cats></article></section>
+<section><h3 class=grow>月度明细</h3><button id=csv>导出本月 CSV</button><article id=list></article></section>
+<section><h3>导入账单</h3><p>选择微信或支付宝明细 CSV。微信 Excel 请先另存为 UTF-8 CSV。只导入当月有效支出，跳过转账、扫码、退款相关订单和疑似重复项。按平台类别、商品和商业商户关键词分类，可下拉修改。明细仅保留分类。只有勾选记忆才会另存商户名。请逐笔核对。</p><input id=bill type=file accept=".csv,text/csv"><article id=preview></article></section><section><h3>分类记忆</h3><p>只记住你勾选的名称。下次名称相同会优先套用，可单次改分类。重新勾选可更新规则。删除规则不会改变旧账。完整备份包含规则和名称。</p><article id=memory></article></section><section><h3 class=grow>数据管理</h3><button id=backup>完整备份</button><button id=restore>恢复备份</button><input hidden type=file id=file accept=".json"><p>数据只保存在当前浏览器，未加密。换浏览器、移动文件或清理缓存可能使记录不可见。请固定文件位置，定期备份并妥善保管。</p></section><div role=status id=note></div>
+<script>
+const $=id=>document.getElementById(id),key='smallLedger27.v1',money=v=>(v/100).toFixed(2),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const rules={
+'收入':/工资|兼职收入|^兼职$|奖金|生活费|薪水|薪资|收款收入/,
+'资金互转':/提现|互转|还信用卡|信用卡还款/,
+'日常生活':/牙刷|牙膏|洗衣液|洗衣粉|洗发水|洗发露|洗洁精|纸巾|快递|顺丰|菜鸟驿站|日用品|卫生纸|餐巾纸|餐具|饭盒|保温杯|洗衣费/,
+'通讯缴费':/话费|流量包|宽带费|中国移动|中国联通|中国电信/,
+'居住':/房租|水电|水费|电费|物业|燃气费|租金/,
+'医疗健康':/看牙|补牙|牙科|口腔医院|医院|药店|药房|买药|药费|诊所|挂号|体检|医疗/,
+'学习成长':/雅思|书籍|买书|书店|教材|考试|课程|培训|学费|报名费|网课|打印费/,
+'数码产品':/手机壳|手机|电脑|耳机|充电器|充电线|数据线|键盘|鼠标|iphone|ipad/i,
+'形象管理':/护肤|口红|美甲|理发|化妆|粉底|面膜|美发|美妆|防晒霜|唇釉|洗面奶/,
+'服饰':/鞋|衣服|上衣|外套|毛衣|卫衣|衬衫|裤|裙|包包|袜子|优衣库|服饰|短袖/,
+'交通':/打车|公交|巴士|地铁|高铁|车票|动车票|机票|滴滴|出租车|网约车|单车|骑行|停车费|加油费|过路费|高速费|乘车|交通卡|火车|铁路|12306|哈啰出行|曹操出行|高德打车|美团骑车|顺风车|轨道交通/,
+'数字订阅':/订阅|chatgpt|视频会员|音乐会员|^会员$|网盘会员|icloud/i,
+'饮品零食':/奶茶|咖啡|水果|零食|饮料|瑞幸|星巴克|蜜雪|茶百道|霸王茶姬|古茗|喜茶|奈雪|茶颜悦色|库迪|果茶|可乐|矿泉水|薯片|奶盖|luckin|starbucks/i,
+'餐饮':/吃饭|早饭|午饭|晚饭|夜饭|早餐|中餐|午餐|晚餐|餐饮|聚餐|餐厅|餐馆|食堂|面条|面馆|拉面|热干面|炒饭|盖饭|火锅|外卖|夜宵|宵夜|小吃|烤肉|烧烤|麻辣烫|螺蛳粉|米粉|牛肉面|饺子|包子|炸鸡|汉堡|肯德基|麦当劳|必胜客|沙县|美团餐饮|kfc|^饭$/i,
+'娱乐社交':/电影|旅游|聚会|游戏|演唱会|门票|桌游|ktv/i,
+'人情往来':/送礼|红包|礼物/,
+'超市购物':/超市|便利店|沃尔玛|美宜佳|罗森|全家便利|lawson|山姆会员店/i,
+'待确认':/^.*/, '其他':/.*/}
+const norm=n=>n.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
+function eligible(n){return !!n.trim()&&!/^(导入 ·|其他$|待确认$|美团$|淘宝$|京东$|拼多多$|淘宝平台商户$|拼多多平台商户$|商户消费$|支付宝$|微信支付$|[-/]+$)/.test(n.trim())}
+const allowed=c=>cats.includes(c)&&!['收入','资金互转','待确认'].includes(c)
+const recall=n=>(db.mem||[]).find(x=>norm(x.name)===norm(n))?.cat
+function learn(mem,name,cat){if(!eligible(name)||!allowed(cat))return false
+let x=mem.find(x=>norm(x.name)===norm(name));if(x)x.cat=cat;else mem.push({name:name.trim(),cat});return true}
+function forget(i){if(confirm('删除这条规则？已记账的分类会保留。'))commit({...db,mem:db.mem.filter((x,j)=>j!==i)})}
+function showRules(){$('memory').innerHTML=(db.mem||[]).map((x,i)=>'<div class=row><span class=grow style="overflow-wrap:anywhere">'+esc(x.name)+'</span><b>'+esc(x.cat)+'</b><button onclick="forget('+i+')">删除</button></div>').join('')||'<small>还没有规则。记账时勾选「记住分类」即可添加。</small>'}
+function classify(n,use=true){return (use&&recall(n))||Object.keys(rules).find(k=>rules[k].test(n))}
+function classifyBill(r,j){
+if(recall(r[2]||''))return recall(r[2]);let p=classify(r[j?4:3]||'',false),map={'餐饮美食':'餐饮','交通出行':'交通','服饰装扮':'服饰','美容美发':'形象管理','医疗健康':'医疗健康','教育培训':'学习成长','文化休闲':'娱乐社交','数码电器':'数码产品','家居家装':'居住'}
+if(p==='饮品零食'&&r[1]==='餐饮美食')return p
+if(j&&Object.hasOwn(map,r[1]))return map[r[1]]
+if(!['待确认','收入','资金互转'].includes(p))return p
+let merchant=r[2]||''
+if(/麦当劳|肯德基|餐饮|食堂|美团外卖|餐厅|地铁|滴滴出行|公交|铁路|单车|瑞幸|星巴克|蜜雪|茶百道|霸王茶姬|古茗|喜茶|库迪|沃尔玛|超市|便利店|美宜佳|罗森|优衣库|药房|药店|医院|顺丰|中国移动|中国电信|中国联通|12306|luckin|lawson/i.test(merchant)){
+let c=classify(merchant);if(!['收入','资金互转','待确认'].includes(c))return c}
+return j&&r[1]=='日用百货'?'日常生活':'待确认'}
+const types=['支出','收入','退款','互转'],cats=Object.keys(rules)
+function recognize(s){return s.split(/[，,、；;\n]+/).map(v=>{let m=v.trim().match(/^(.+?)[ ¥￥]*(\d+(?:\.\d{1,2})?)元?$/);if(!m||/[.\d+-]$/.test(m[1].trim()))throw Error('请按“午饭18，奶茶12”填写，每笔只写一个正金额。');let n=m[1].trim(),c=classify(n);return {n,c,t:/退款/.test(n)?'退款':c=='收入'?'收入':c=='资金互转'?'互转':'支出',a:Math.round(+m[2]*100)}})}
+let db={rows:[],bud:{}},raw=null,ok=true,edit=-1
+const msg=s=>$('note').textContent=s
+function valid(d){return d&&(d.mem===undefined||Array.isArray(d.mem)&&d.mem.every(x=>typeof x.name=='string'&&eligible(x.name)&&allowed(x.cat)))&&Array.isArray(d.rows)&&d.rows.every(r=>typeof r.n=='string'&&r.n.trim()&&/^\d{4}-\d\d-\d\d$/.test(r.d)&&cats.includes(r.c)&&types.includes(r.t)&&Number.isSafeInteger(r.a)&&r.a>0)&&d.bud&&typeof d.bud=='object'&&!Array.isArray(d.bud)&&Object.entries(d.bud).every(([k,v])=>/^\d{4}-\d\d$/.test(k)&&Number.isSafeInteger(v)&&v>=0)}
+try{raw=localStorage.getItem(key);if(raw){db=JSON.parse(raw);if(!valid(db))throw Error()}}catch{ok=false;db={rows:[],bud:{}};msg('无法安全读取本地存储，请换浏览器或检查设置，当前禁止写入。')}
+function commit(d){try{if(!ok||localStorage.getItem(key)!==raw)throw Error('存储不可用或其他窗口已修改，请重新打开核对。');if(!valid(d))throw Error('请检查日期、用途和金额。');let s=JSON.stringify(d);localStorage.setItem(key,s);raw=s;db=d;render();msg('已保存到当前浏览器');return true}catch(e){msg('未保存。'+e.message);return false}}
+const now=new Date(),today=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10)
+$('date').value=today;$('month').value=today.slice(0,7)
+const current=()=>db.rows.map((r,i)=>({...r,i})).filter(r=>r.d.slice(0,7)==$('month').value).sort((a,b)=>b.d.localeCompare(a.d)||b.i-a.i)
+function totals(rs){let inc=0,out=0,g={};for(let r of rs){if(r.t=='收入')inc+=r.a;else if(r.t!='互转'){let v=r.t=='退款'?-r.a:r.a;out+=v;g[r.c]=(g[r.c]||0)+v}}return {inc,out,g}}
+function render(){showRules();let rs=current(),{inc,out,g}=totals(rs),b=db.bud[$('month').value]||0
+$('summary').innerHTML=[['收入',inc],['净支出',out],['结余',inc-out]].map(([n,v])=>'<div><span>'+n+'</span><b>¥'+money(v)+'</b></div>').join('')
+$('budget').value=b?money(b):'';$('bar').innerHTML=b?(out>b?'超出 ':'剩余 ')+'¥'+money(Math.abs(b-out))+'<progress value="'+Math.max(0,out)+'" max="'+b+'"></progress>':'暂未设置，填 0 可取消预算'
+$('cats').innerHTML=Object.entries(g).sort((a,b)=>b[1]-a[1]).map(([n,v])=>'<div class=row>'+n+'<b>¥'+money(v)+'</b></div>').join('')
+$('list').innerHTML=rs.map(r=>'<div class=row><div class=grow>'+esc(r.n)+'<br><small>'+r.d+' · '+r.c+'</small></div>'+r.t+' ¥'+money(r.a)+' <button onclick="change('+r.i+')">改</button><button onclick="del('+r.i+')">删</button></div>').join('')||'本月还没有记录。'}
+$('month').onchange=()=>{if(!$('month').value)$('month').value=today.slice(0,7);render()}
+$('set').onclick=()=>{let b=$('budget');if(!b.checkValidity())return b.reportValidity();commit({...db,bud:{...db.bud,[$('month').value]:Math.round(+b.value*100)}})}
+const opts=(a,v)=>a.map(x=>'<option '+(x==v?'selected':'')+'>'+x+'</option>').join('')
+function autoDraft(el){el.parentElement.querySelector(".remember").checked=false;let c=classify(el.value.trim()),sel=el.parentElement.querySelectorAll('select');sel[1].value=c;sel[0].value=/退款/.test(el.value)?'退款':c=='收入'?'收入':c=='资金互转'?'互转':'支出'}
+function draft(rs,i=-1){edit=i;msg('');$('draft').innerHTML=rs.map(r=>'<div class=row><input class=grow aria-label=用途 placeholder=用途 oninput="autoDraft(this)" value="'+esc(r.n)+'"><input aria-label=金额 type=number min=.01 step=.01 value="'+(r.a?money(r.a):'')+'"><select>'+opts(types,r.t)+'</select><select>'+opts(cats,r.c)+'</select><label><input type=checkbox class=remember> 记住分类</label></div>').join('')+'<button class=go onclick="save()">确认保存</button> <button onclick="clearDraft()">取消</button>'}
+function clearDraft(){val='';$('amount').textContent='0';$('purpose').value='';edit=-1;$('draft').innerHTML='';$('quick').value='';$('date').value=today}
+$('parse').onclick=()=>{try{draft(recognize($('quick').value))}catch(e){$('draft').innerHTML='';msg(e.message)}}
+$('quick').oninput=()=>{$('draft').innerHTML='';edit=-1}
+$('manual').onclick=()=>draft([{n:'',c:'待确认'}])
+function change(i){$('date').value=db.rows[i].d;$('quick').value='';draft([db.rows[i]],i);$('date').scrollIntoView()}
+function del(i){if(confirm('删除这一笔？')&&commit({...db,rows:db.rows.filter((_,j)=>i!=j)}))clearDraft()}
+function save(){let d=$('date').value,rows=db.rows.slice(),mem=structuredClone(db.mem||[]);for(let el of $('draft').querySelectorAll('.row')){let [n,a,t,c]=el.children;if(!a.checkValidity())return a.reportValidity();let r={d,n:n.value.trim(),a:Math.round(+a.value*100),t:t.value,c:c.value};if(el.querySelector(".remember").checked&&(r.t!="支出"||!learn(mem,r.n,r.c)))return msg("仅支持有具体用途或商户名称的已分类支出。请修改或取消勾选。");if(rows.some((x,j)=>j!=edit&&x.d==d&&x.a==r.a&&x.n==r.n&&x.t==r.t)&&!confirm('同日有相同用途及金额，仍要保存吗？'))return;if(edit<0)rows.push(r);else rows[edit]=r}
+if(commit({...db,rows,mem})){$('month').value=d.slice(0,7);clearDraft();render()}}
+function download(name,s){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+$('backup').onclick=()=>download('账本备份-'+today+'.json',JSON.stringify(db))
+$('csv').onclick=()=>download($('month').value+'.csv','\ufeff日期,用途,类型,分类,金额\r\n'+current().map(r=>[r.d,'"'+r.n.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"',r.t,r.c,money(r.a)].join(',')).join('\r\n'))
+$('restore').onclick=()=>$('file').click()
+$('file').onchange=async e=>{try{let d=JSON.parse(await e.target.files[0].text());if(!valid(d))throw Error();if(confirm('用备份中的 '+d.rows.length+' 笔记录替换当前全部记录、分类记忆与预算？')&&commit(d))clearDraft()}catch{msg('备份无效，未恢复')}e.target.value=''}
+render()
+let val=''
+function mode(n){$('pad').hidden=!n;for(let id of ['quick','parse','manual'])$(id).hidden=n;clearDraftKeepDate()}
+function clearDraftKeepDate(){edit=-1;$('draft').innerHTML=''}
+$('num').onclick=()=>mode(true);$('chat').onclick=()=>mode(false)
+for(let k of '123456789.0⌫'){let b=document.createElement('button');b.textContent=k;b.onclick=()=>{let s=k=='⌫'?val.slice(0,-1):val+k;if(s=='.')s='0.';if(/^\d{0,8}(\.\d{0,2})?$/.test(s)){val=s;$('amount').textContent=s||'0';clearDraftKeepDate()}};$('keys').append(b)}
+$('purpose').oninput=clearDraftKeepDate
+$('add').onclick=()=>{if(!Number(val))return msg('请输入金额');let n=$('purpose').value.trim()||'其他',c=classify(n);draft([{n,c,a:Math.round(Number(val)*100),t:/退款/.test(n)?'退款':c=='收入'?'收入':c=='资金互转'?'互转':'支出'}])}
+function csvRows(s){let a=[],r=[],v='',q=false;for(let i=0;i<s.length;i++){let x=s[i];if(x=='"'){if(q&&s[i+1]=='"'){v+=x;i++}else q=!q}else if(!q&&x==','){r.push(v.trim());v=''}else if(!q&&x=='\n'){r.push(v.trim());a.push(r);r=[];v=''}else v+=x}if(v||r.length)a.push([...r,v.trim()]);return a}
+function candidates(s,m,old){
+let rs=csvRows(s),i=rs.findIndex(r=>r[0]=='交易时间');if(i<0)throw Error()
+let h=rs[i],j=h.includes('交易分类'),status=h.indexOf(j?'交易状态':'当前状态'),amt=h.findIndex(x=>x.startsWith('金额')),dir=h.indexOf('收/支'),id=h.indexOf(j?'交易订单号':'交易单号')
+if(Math.min(status,amt,dir,id)<0)throw Error()
+let refunds=rs.filter(r=>r[status]=='退款成功').map(r=>r[id]||''),out=[],seen=new Set(old.map(r=>r.d+'_'+r.a))
+for(let r of rs.slice(i+1)){let d=(r[0]||'').slice(0,10).replaceAll('/','-');if(!d.startsWith(m+'-')||r[dir]!='支出'||!['交易成功','支付成功'].includes(r[status])||(!j&&r[1]!='商户消费')||/转账|红包|代付|扫码|收款|还款|理财/.test(r[1])||!r[id]||refunds.some(x=>x.startsWith(r[id])))continue
+let a=Math.round(Number(r[amt].replace(/[¥￥,]/g,''))*100),key=d+'_'+a;if(!a||a<0||seen.has(key))continue;seen.add(key)
+let c=classifyBill(r,j);out.push({merchant:r[2]||'',d,a,c,t:'支出',n:'导入 · '+c})}return out}
+$('bill').onchange=async e=>{let f=e.target.files[0],m=$('month').value;$('preview').innerHTML='';if(!f)return;try{let bytes=await f.arrayBuffer(),s=new TextDecoder().decode(bytes);if(!s.includes('交易时间'))s=new TextDecoder('gb18030').decode(bytes);let rs=candidates(s,m,db.rows);if(!rs.length)return msg('本月无可新增支出。同日同金额也会被跳过。');let box=$('preview');box.innerHTML='<b>'+m+' · '+rs.length+' 笔候选，同日同金额只保留一笔</b>'+rs.map(r=>'<div><label><input type=checkbox class=take checked> '+esc(r.d)+' ¥'+money(r.a)+'</label><br><small>'+esc(r.merchant)+(recall(r.merchant)?' · 已套用':'')+'</small> <select aria-label=导入分类>'+opts(cats.filter(c=>!['收入','资金互转'].includes(c)),r.c)+'</select><label><input class=learn type=checkbox '+(eligible(r.merchant)?'':'disabled')+'> 记住商户分类</label></div>').join('')+'<button class=go>确认导入</button>';let before=raw;box.querySelector('button').onclick=()=>{if(before!==raw)return msg('账本有变化，请重新选择文件');box.querySelectorAll('select').forEach((el,i)=>{rs[i].c=el.value;rs[i].n='导入 · '+el.value});let picks=[],mem=structuredClone(db.mem||[]),take=box.querySelectorAll('.take'),learns=box.querySelectorAll('.learn'),batch=new Map();for(let [i,{merchant,...row}] of rs.entries()){if(!take[i].checked)continue;if(learns[i].checked){let k=norm(merchant);if(batch.has(k)&&batch.get(k)!==row.c)return msg('同一商户选了多个分类，请只记住一种。');if(!learn(mem,merchant,row.c))return msg('请先选择具体分类，再记住商户。');batch.set(k,row.c)}picks.push(row)}if(commit({...db,mem,rows:db.rows.concat(picks)})){box.innerHTML='';$('month').value=m;render()}}}catch{msg('无法读取，请检查是否为原始账单 CSV。')}finally{e.target.value=''}}
+</script></html>
